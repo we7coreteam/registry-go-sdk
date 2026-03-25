@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/we7coreteam/registry-go-sdk/client/interceptor"
 	"github.com/we7coreteam/registry-go-sdk/types"
 )
 
@@ -17,12 +18,13 @@ const (
 
 // NewAuthorizer return a bearer token authorizer
 // The parameter "a" is an authorizer used to fetch the token
-func NewAuthorizer(realm, service string, a types.Authorizer, transport http.RoundTripper) types.Authorizer {
+func NewAuthorizer(realm, service string, a types.Authorizer, transport http.RoundTripper, interceptors ...interceptor.Interceptor) types.Authorizer {
 	authorizer := &authorizer{
-		realm:      realm,
-		service:    service,
-		authorizer: a,
-		cache:      newCache(cacheCapacity),
+		realm:        realm,
+		service:      service,
+		authorizer:   a,
+		cache:        newCache(cacheCapacity),
+		interceptors: interceptors,
 	}
 
 	authorizer.client = &http.Client{Transport: transport}
@@ -30,11 +32,12 @@ func NewAuthorizer(realm, service string, a types.Authorizer, transport http.Rou
 }
 
 type authorizer struct {
-	realm      string
-	service    string
-	authorizer types.Authorizer
-	cache      *cache
-	client     *http.Client
+	realm        string
+	service      string
+	authorizer   types.Authorizer
+	cache        *cache
+	interceptors []interceptor.Interceptor
+	client       *http.Client
 }
 
 func (a *authorizer) Modify(req *http.Request) error {
@@ -94,6 +97,11 @@ func (a *authorizer) fetchToken(scopes []*scope) (*token, error) {
 	req, err := http.NewRequest(http.MethodGet, url.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+	for _, interceptor := range a.interceptors {
+		if err = interceptor.Intercept(req); err != nil {
+			return nil, err
+		}
 	}
 	if a.authorizer != nil {
 		if err = a.authorizer.Modify(req); err != nil {

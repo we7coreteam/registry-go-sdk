@@ -10,6 +10,7 @@ import (
 	"github.com/we7coreteam/registry-go-sdk/client/auth/basic"
 	"github.com/we7coreteam/registry-go-sdk/client/auth/bearer"
 	"github.com/we7coreteam/registry-go-sdk/client/auth/null"
+	"github.com/we7coreteam/registry-go-sdk/client/interceptor"
 	commonhttp "github.com/we7coreteam/registry-go-sdk/http"
 	"github.com/we7coreteam/registry-go-sdk/types"
 
@@ -17,13 +18,14 @@ import (
 )
 
 // NewAuthorizer creates an authorizer that can handle different auth schemes
-func NewAuthorizer(username, password string, insecure bool) types.Authorizer {
+func NewAuthorizer(username, password string, insecure bool, interceptors ...interceptor.Interceptor) types.Authorizer {
 	return &authorizer{
 		username: username,
 		password: password,
 		client: &http.Client{
 			Transport: commonhttp.GetHTTPTransport(commonhttp.WithInsecure(insecure)),
 		},
+		interceptors: interceptors,
 	}
 }
 
@@ -32,11 +34,12 @@ func NewAuthorizer(username, password string, insecure bool) types.Authorizer {
 // different underlying authorizers to do the auth work
 type authorizer struct {
 	sync.Mutex
-	username   string
-	password   string
-	client     *http.Client
-	url        *url.URL       // registry URL
-	authorizer types.Modifier // the underlying authorizer
+	username     string
+	password     string
+	client       *http.Client
+	url          *url.URL       // registry URL
+	authorizer   types.Modifier // the underlying authorizer
+	interceptors []interceptor.Interceptor
 }
 
 func (a *authorizer) Modify(req *http.Request) error {
@@ -68,7 +71,17 @@ func (a *authorizer) initialize(u *url.URL) error {
 		return err
 	}
 	a.url = url
-	resp, err := a.client.Get(a.url.String())
+
+	req, err := http.NewRequest(http.MethodGet, url.String(), nil)
+	if err != nil {
+		return err
+	}
+	for _, interceptor := range a.interceptors {
+		if err = interceptor.Intercept(req); err != nil {
+			return err
+		}
+	}
+	resp, err := a.client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -87,7 +100,7 @@ func (a *authorizer) initialize(u *url.URL) error {
 	if challenge, exist := cm["bearer"]; exist {
 		a.authorizer = bearer.NewAuthorizer(challenge.Parameters["realm"],
 			challenge.Parameters["service"], basic.NewAuthorizer(a.username, a.password),
-			a.client.Transport)
+			a.client.Transport, a.interceptors...)
 		return nil
 	}
 	if _, exist := cm["basic"]; exist {

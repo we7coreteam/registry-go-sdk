@@ -42,7 +42,6 @@ var (
 
 // const definition
 const (
-	UserAgent = "w7-registry-client"
 	// DefaultHTTPClientTimeout is the default timeout for registry http client.
 	DefaultHTTPClientTimeout = 30 * time.Minute
 )
@@ -121,7 +120,7 @@ type Client interface {
 // of the registry automatically and calls the corresponding underlying authorizers(basic/bearer) to
 // do the auth work. If a customized authorizer is needed, use "NewClientWithAuthorizer" instead
 func NewClient(url, username, password string, insecure bool, interceptors ...interceptor.Interceptor) Client {
-	authorizer := auth.NewAuthorizer(username, password, insecure)
+	authorizer := auth.NewAuthorizer(username, password, insecure, interceptors...)
 	return NewClientWithAuthorizer(url, authorizer, insecure, interceptors...)
 }
 
@@ -650,7 +649,6 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 	}
-	req.Header.Set("User-Agent", UserAgent)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
