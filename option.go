@@ -30,25 +30,39 @@ func WithCredentialsWithBasic(username, password string) Option {
 
 func WithAddress(address ...string) Option {
 	return func(registry *Registry) {
+		servers := make([]ServerOption, len(address))
+		for _, val := range address {
+			servers = append(servers, ServerOption{
+				Credential: types.Credential{},
+				Url:        val,
+			})
+		}
 
-		registry.address = util.PluckArrayWalk(address, func(s string) (u *url.URL, ok bool) {
+		WithRegistryServers(servers...)(registry)
+	}
+}
+
+func WithRegistryServers(servers ...ServerOption) Option {
+	return func(registry *Registry) {
+		registry.servers = util.PluckArrayWalk(servers, func(server ServerOption) (ServerOption, bool) {
 			// docker.io 地址转换成仓库需使用 index.docker.io
-			if strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "http://"), "https://"), "/") == RegistryDefaultName {
-				s = RegistryDefaultHost
+			if strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(server.Url, "http://"), "https://"), "/") == RegistryDefaultName {
+				server.Url = RegistryDefaultHost
 			}
 			// 本地地址默认可以不检测 https
-			if !strings.HasPrefix(s, "http") {
-				if util.IpIsLocalhost(s) {
-					s = "http://" + s
+			if !strings.HasPrefix(server.Url, "http") {
+				if util.IpIsLocalhost(server.Url) {
+					server.Url = "http://" + server.Url
 				} else {
-					s = "https://" + s
+					server.Url = "https://" + server.Url
 				}
 			}
-			u, err := url.Parse(s)
+			urlInfo, err := url.Parse(server.Url)
 			if err != nil {
-				return u, false
+				return server, false
 			}
-			return u, true
+			server.urlInfo = urlInfo
+			return server, true
 		})
 	}
 }

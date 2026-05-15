@@ -126,13 +126,21 @@ func NewClient(url, username, password string, insecure bool, interceptors ...in
 
 // NewClientWithAuthorizer creates a registry client with the provided authorizer
 func NewClientWithAuthorizer(url string, authorizer types.Authorizer, insecure bool, interceptors ...interceptor.Interceptor) Client {
+	return NewClientWithAuthorizerAndTimeout(url, authorizer, insecure, registryHTTPClientTimeout, interceptors...)
+}
+
+// NewClientWithAuthorizerAndTimeout creates a registry client with the provided authorizer and timeout.
+func NewClientWithAuthorizerAndTimeout(url string, authorizer types.Authorizer, insecure bool, timeout time.Duration, interceptors ...interceptor.Interceptor) Client {
+	if timeout <= 0 {
+		timeout = registryHTTPClientTimeout
+	}
 	return &client{
 		url:          url,
 		authorizer:   authorizer,
 		interceptors: interceptors,
 		client: &http.Client{
 			Transport: http2.GetHTTPTransport(http2.WithInsecure(insecure)),
-			Timeout:   registryHTTPClientTimeout,
+			Timeout:   timeout,
 		},
 	}
 }
