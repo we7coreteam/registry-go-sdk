@@ -10,6 +10,12 @@ import (
 	"github.com/we7coreteam/registry-go-sdk/types"
 )
 
+type Server struct {
+	Credential types.Credential
+	Url        string
+	urlInfo    *url.URL
+}
+
 func New(opts ...Option) *Registry {
 	c := &Registry{}
 	for _, opt := range opts {
@@ -20,15 +26,10 @@ func New(opts ...Option) *Registry {
 
 // Client 选取一个可用的地址
 func (self Registry) Client(interceptors ...interceptor.Interceptor) client.Client {
-	defaultInterceptors := []interceptor.Interceptor{
-		interceptor.UserAgent{
-			UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
-		},
-	}
-	defaultInterceptors = append(defaultInterceptors, interceptors...)
+	allInterceptors := append(defaultInterceptors, interceptors...)
 	var c client.Client
-	for _, u := range self.address {
-		c = client.NewClientWithAuthorizer(u.Scheme+"://"+u.Host, auth.NewAuthorizer(self.credential.AccessKey, self.credential.AccessSecret, true, defaultInterceptors...), true, defaultInterceptors...)
+	for _, server := range self.servers {
+		c = client.NewClientWithAuthorizer(server.urlInfo.Scheme+"://"+server.urlInfo.Host, auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, allInterceptors...), true, allInterceptors...)
 		if err := c.Ping(); err == nil {
 			break
 		} else {
@@ -41,5 +42,5 @@ func (self Registry) Client(interceptors ...interceptor.Interceptor) client.Clie
 
 type Registry struct {
 	credential types.Credential
-	address    []*url.URL
+	servers    []Server
 }
