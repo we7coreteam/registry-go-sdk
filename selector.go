@@ -8,7 +8,6 @@ import (
 
 	"github.com/we7coreteam/registry-go-sdk/client"
 	"github.com/we7coreteam/registry-go-sdk/client/auth"
-	"github.com/we7coreteam/registry-go-sdk/types"
 )
 
 var DefaultServersCheckTimeout = 5 * time.Second
@@ -16,38 +15,14 @@ var DefaultServersCheckTimeout = 5 * time.Second
 func getClientForCheck(server Server) client.Client {
 	return client.NewClientWithAuthorizerAndTimeout(
 		server.urlInfo.Scheme+"://"+server.urlInfo.Host,
-		auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, defaultInterceptors...),
+		auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, defaultReqInterceptors...),
 		true,
 		DefaultServersCheckTimeout,
-		defaultInterceptors...,
+		defaultReqInterceptors...,
 	)
 }
 
-func GetAvailableServerByAddressAndRepository(address []string, repository, reference string) []Server {
-	servers := make([]Server, 0, len(address))
-	for _, val := range address {
-		servers = append(servers, Server{
-			Credential: types.Credential{},
-			Url:        val,
-		})
-	}
-
-	return GetAvailableServerByRepository(servers, repository, reference)
-}
-
-func GetAvailableServerByRepository(servers []Server, repository, reference string) []Server {
-	servers = GetAvailableServer(ProcessServers(servers...))
-	for _, server := range servers {
-		cli := getClientForCheck(server)
-		if exists, _, _ := cli.ManifestExist(repository, reference); exists {
-			return []Server{server}
-		}
-	}
-
-	return servers
-}
-
-func GetAvailableServer(servers []Server) []Server {
+func SortServersByLatency(servers []Server) []Server {
 	if len(servers) < 2 {
 		return servers
 	}

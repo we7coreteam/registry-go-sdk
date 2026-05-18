@@ -10,6 +10,12 @@ import (
 	"github.com/we7coreteam/registry-go-sdk/types"
 )
 
+type Registry struct {
+	credential    types.Credential
+	servers       []Server
+	clientFilters []func(client.Client) bool
+}
+
 type Server struct {
 	Credential types.Credential
 	Url        string
@@ -24,23 +30,27 @@ func New(opts ...Option) *Registry {
 	return c
 }
 
-// Client 选取一个可用的地址
-func (self Registry) Client(interceptors ...interceptor.Interceptor) client.Client {
-	allInterceptors := append(defaultInterceptors, interceptors...)
+func (self Registry) Client(reqInterceptors ...interceptor.Interceptor) client.Client {
+	allReqInterceptors := append(defaultReqInterceptors, reqInterceptors...)
+
+	servers := SortServersByLatency(self.servers)
+	filterNum := len(self.clientFilters)
 	var c client.Client
-	for _, server := range self.servers {
-		c = client.NewClientWithAuthorizer(server.urlInfo.Scheme+"://"+server.urlInfo.Host, auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, allInterceptors...), true, allInterceptors...)
-		if err := c.Ping(); err == nil {
-			break
-		} else {
-			slog.Debug("registry pluck client", "url", c.Address(), "err", err)
+	for _, server := range servers {
+		c = client.NewClientWithAuthorizer(server.urlInfo.Scheme+"://"+server.urlInfo.Host, auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, allReqInterceptors...), true, allReqInterceptors...)
+
+		successFilterNum := 0
+		for _, filter := range self.clientFilters {
+			if !filter(c) {
+				break
+			}
+			successFilterNum += 1
+		}
+		if successFilterNum == filterNum {
+			slog.Info("registry return client", "server", server)
+			return c
 		}
 	}
-	slog.Debug("registry return client", "client", c)
-	return c
-}
 
-type Registry struct {
-	credential types.Credential
-	servers    []Server
+	return c
 }

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/we7coreteam/registry-go-sdk/client"
 	"github.com/we7coreteam/registry-go-sdk/client/interceptor"
 	"github.com/we7coreteam/registry-go-sdk/types"
 	"github.com/we7coreteam/registry-go-sdk/util"
@@ -14,7 +15,7 @@ const (
 	RegistryDefaultHost = "index.docker.io"
 )
 
-var defaultInterceptors = []interceptor.Interceptor{
+var defaultReqInterceptors = []interceptor.Interceptor{
 	interceptor.UserAgent{
 		UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
 	},
@@ -43,37 +44,44 @@ func WithAddress(address ...string) Option {
 				Credential: types.Credential{},
 				Url:        val,
 			})
+			WithServer(val, "", "")(registry)
 		}
-
-		WithRegistryServers(servers...)(registry)
 	}
 }
 
-func ProcessServers(servers ...Server) []Server {
-	return util.PluckArrayWalk(servers, func(server Server) (Server, bool) {
-		// docker.io 地址转换成仓库需使用 index.docker.io
-		if strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(server.Url, "http://"), "https://"), "/") == RegistryDefaultName {
-			server.Url = RegistryDefaultHost
+func WithServer(address, accessKey, accessSecret string) Option {
+	return func(registry *Registry) {
+		if strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(address, "http://"), "https://"), "/") == RegistryDefaultName {
+			address = RegistryDefaultHost
 		}
 		// 本地地址默认可以不检测 https
-		if !strings.HasPrefix(server.Url, "http") {
-			if util.IpIsLocalhost(server.Url) {
-				server.Url = "http://" + server.Url
+		if !strings.HasPrefix(address, "http") {
+			if util.IpIsLocalhost(address) {
+				address = "http://" + address
 			} else {
-				server.Url = "https://" + server.Url
+				address = "https://" + address
 			}
 		}
-		urlInfo, err := url.Parse(server.Url)
-		if err != nil {
-			return server, false
+		urlInfo, err := url.Parse(address)
+		if err == nil {
+			server := Server{
+				Credential: types.Credential{
+					AccessKey:    accessKey,
+					AccessSecret: accessSecret,
+				},
+				urlInfo: urlInfo,
+				Url:     address,
+			}
+			registry.servers = append(registry.servers, server)
 		}
-		server.urlInfo = urlInfo
-		return server, true
-	})
+	}
 }
 
-func WithRegistryServers(servers ...Server) Option {
+func WithRepository(repository, reference string) Option {
 	return func(registry *Registry) {
-		registry.servers = ProcessServers(servers...)
+		registry.clientFilters = append(registry.clientFilters, func(client client.Client) bool {
+			exists, _, _ := client.ManifestExist(repository, reference)
+			return exists
+		})
 	}
 }
