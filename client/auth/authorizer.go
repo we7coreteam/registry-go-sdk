@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/we7coreteam/registry-go-sdk/client/auth/basic"
 	"github.com/we7coreteam/registry-go-sdk/client/auth/bearer"
@@ -18,12 +19,13 @@ import (
 )
 
 // NewAuthorizer creates an authorizer that can handle different auth schemes
-func NewAuthorizer(username, password string, insecure bool, interceptors ...interceptor.Interceptor) types.Authorizer {
+func NewAuthorizer(username, password string, insecure bool, timeout time.Duration, interceptors ...interceptor.Interceptor) types.Authorizer {
 	return &authorizer{
 		username: username,
 		password: password,
 		client: &http.Client{
 			Transport: commonhttp.GetHTTPTransport(commonhttp.WithInsecure(insecure)),
+			Timeout:   timeout,
 		},
 		interceptors: interceptors,
 	}
@@ -100,7 +102,7 @@ func (a *authorizer) initialize(u *url.URL) error {
 	if challenge, exist := cm["bearer"]; exist {
 		a.authorizer = bearer.NewAuthorizer(challenge.Parameters["realm"],
 			challenge.Parameters["service"], basic.NewAuthorizer(a.username, a.password),
-			a.client.Transport, a.interceptors...)
+			a.client.Transport, a.client.Timeout, a.interceptors...)
 		return nil
 	}
 	if _, exist := cm["basic"]; exist {

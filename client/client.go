@@ -120,7 +120,7 @@ type Client interface {
 // of the registry automatically and calls the corresponding underlying authorizers(basic/bearer) to
 // do the auth work. If a customized authorizer is needed, use "NewClientWithAuthorizer" instead
 func NewClient(url, username, password string, insecure bool, interceptors ...interceptor.Interceptor) Client {
-	authorizer := auth.NewAuthorizer(username, password, insecure, interceptors...)
+	authorizer := auth.NewAuthorizer(username, password, insecure, registryHTTPClientTimeout, interceptors...)
 	return NewClientWithAuthorizer(url, authorizer, insecure, interceptors...)
 }
 
@@ -658,6 +658,12 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp, err := c.client.Do(req)
+	if resp != nil {
+		slog.Debug("registry request info", "request_url", req.URL.String(), "method", req.Method, "request_headers", req.Header, "response_headers", resp.Header, "response_status", resp.StatusCode, "err", err)
+	} else {
+		slog.Debug("registry request info", "request_url", req.URL.String(), "method", req.Method, "request_headers", req.Header, "err", err.Error())
+	}
+
 	if err != nil {
 		return nil, err
 	}

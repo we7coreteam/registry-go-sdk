@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/we7coreteam/registry-go-sdk/client/interceptor"
 	"github.com/we7coreteam/registry-go-sdk/types"
@@ -18,7 +19,7 @@ const (
 
 // NewAuthorizer return a bearer token authorizer
 // The parameter "a" is an authorizer used to fetch the token
-func NewAuthorizer(realm, service string, a types.Authorizer, transport http.RoundTripper, interceptors ...interceptor.Interceptor) types.Authorizer {
+func NewAuthorizer(realm, service string, a types.Authorizer, transport http.RoundTripper, timeout time.Duration, interceptors ...interceptor.Interceptor) types.Authorizer {
 	authorizer := &authorizer{
 		realm:        realm,
 		service:      service,
@@ -27,7 +28,7 @@ func NewAuthorizer(realm, service string, a types.Authorizer, transport http.Rou
 		interceptors: interceptors,
 	}
 
-	authorizer.client = &http.Client{Transport: transport}
+	authorizer.client = &http.Client{Transport: transport, Timeout: timeout}
 	return authorizer
 }
 

@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -79,9 +80,10 @@ func WithServer(address, accessKey, accessSecret string) Option {
 
 func WithRepository(repository, reference string) Option {
 	return func(registry *Registry) {
-		registry.clientFilters = append(registry.clientFilters, func(client client.Client) bool {
-			exists, _, _ := client.ManifestExist(repository, reference)
-			return exists
-		})
+		registry.clientFilters[0] = func(client client.Client) (bool, error) {
+			exists, _, err := client.ManifestExist(repository, reference)
+			slog.Info("check manifest exist", "server", client.Address(), "repository", repository, "reference", reference, "exists", exists, "err", err)
+			return exists, err
+		}
 	}
 }
