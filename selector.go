@@ -2,6 +2,7 @@ package registry
 
 import (
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/we7coreteam/registry-go-sdk/client/auth"
 )
 
-var DefaultServersCheckTimeout = 2 * time.Second
+var DefaultServersCheckTimeout = 5 * time.Second
 
 func getClientForCheck(server Server) client.Client {
 	return client.NewClientWithAuthorizerAndTimeout(
@@ -21,53 +22,59 @@ func getClientForCheck(server Server) client.Client {
 	)
 }
 
-func GetAvailableServersByLatency(servers []Server, clientFilters []func(client2 client.Client) bool) (Server, bool) {
-	if len(servers) == 0 {
-		return Server{}, false
+func SortServersByLatency(servers []Server) []Server {
+	if len(servers) < 2 {
+		return servers
 	}
 
-	resultsCh := make(chan Server, len(servers))
-	filterNum := len(clientFilters)
-	waitGroup := sync.WaitGroup{}
-	checkTime := time.Now()
+	type checkResult struct {
+		server  Server
+		latency time.Duration
+		failed  bool
+	}
+
+	results := make([]checkResult, 0, len(servers))
+	resultsCh := make(chan checkResult, len(servers))
+	var wg sync.WaitGroup
 
 	for _, server := range servers {
-		waitGroup.Add(1)
+		wg.Add(1)
 		go func(tmpServer Server) {
-			defer waitGroup.Done()
+			defer wg.Done()
+
+			cli := getClientForCheck(server)
 
 			start := time.Now()
-			latency := time.Duration(0)
-			cli := getClientForCheck(tmpServer)
 			err := cli.Ping()
-			latency = time.Since(start)
+			latency := time.Since(start)
 
-			successFilterNum := 0
-			if err == nil {
-				for _, filter := range clientFilters {
-					if !filter(cli) {
-						break
-					}
-					successFilterNum += 1
-				}
-				if successFilterNum == filterNum {
-					resultsCh <- tmpServer
-					latency = time.Since(start)
-				}
+			resultsCh <- checkResult{
+				server:  tmpServer,
+				latency: latency,
+				failed:  err != nil,
 			}
-
-			slog.Info("registry selector check", "server", tmpServer, "checkTime", checkTime, "latency", latency, "filterNum", filterNum, "successFilterNum", successFilterNum, "err", err)
+			slog.Info("registry selector check", "server", tmpServer, "latency", latency, "err", err)
 		}(server)
 	}
 
-	go func() {
-		waitGroup.Wait()
-		close(resultsCh)
-	}()
+	wg.Wait()
+	close(resultsCh)
 
-	for tmpServer := range resultsCh {
-		return tmpServer, true
+	for result := range resultsCh {
+		results = append(results, result)
 	}
 
-	return Server{}, false
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].failed != results[j].failed {
+			return !results[i].failed
+		}
+		return results[i].latency < results[j].latency
+	})
+
+	sorted := make([]Server, 0, len(results))
+	for _, result := range results {
+		sorted = append(sorted, result.server)
+	}
+
+	return sorted
 }

@@ -30,30 +30,26 @@ func New(opts ...Option) *Registry {
 	return c
 }
 
-func (self Registry) Check(reqInterceptors ...interceptor.Interceptor) (Server, client.Client, bool) {
+func (self Registry) Client(reqInterceptors ...interceptor.Interceptor) client.Client {
 	allReqInterceptors := append(defaultReqInterceptors, reqInterceptors...)
 
-	server, exists := GetAvailableServersByLatency(self.servers, self.clientFilters)
-	if !exists {
-		return Server{}, nil, false
-	}
-
-	slog.Info("get available server", "server", server)
-
-	c := client.NewClientWithAuthorizer(server.urlInfo.Scheme+"://"+server.urlInfo.Host, auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, allReqInterceptors...), true, allReqInterceptors...)
-	return server, c, true
-}
-
-func (self Registry) Client(reqInterceptors ...interceptor.Interceptor) client.Client {
-	server, c, exists := self.Check(reqInterceptors...)
-	if !exists && len(self.servers) > 0 {
-		server = self.servers[0]
-		allReqInterceptors := append(defaultReqInterceptors, reqInterceptors...)
+	servers := SortServersByLatency(self.servers)
+	filterNum := len(self.clientFilters)
+	var c client.Client
+	for _, server := range servers {
 		c = client.NewClientWithAuthorizer(server.urlInfo.Scheme+"://"+server.urlInfo.Host, auth.NewAuthorizer(server.Credential.AccessKey, server.Credential.AccessSecret, true, allReqInterceptors...), true, allReqInterceptors...)
-	}
 
-	if c != nil {
-		slog.Info("get registry client ", "server", c.Address())
+		successFilterNum := 0
+		for _, filter := range self.clientFilters {
+			if !filter(c) {
+				break
+			}
+			successFilterNum += 1
+		}
+		if successFilterNum == filterNum {
+			slog.Info("registry return client", "server", server)
+			return c
+		}
 	}
 
 	return c
