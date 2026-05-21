@@ -40,12 +40,26 @@ func (self Registry) GetAvailableServers() <-chan Server {
 }
 
 func (self Registry) Client(reqInterceptors ...interceptor.Interceptor) client.Client {
-	if len(self.servers) == 0 {
-		return nil
-	}
-
 	var server Server
-	if availableServer, ok := <-self.GetAvailableServers(); ok {
+	if len(self.servers) == 0 {
+		defaultServerUrl, _ := client.DefaultRegistryURL()
+		defaultAccessKey, defaultAccessSecret := client.DefaultRegistryCredential()
+		urlInfo, _ := url.Parse(defaultServerUrl)
+		if urlInfo == nil {
+			urlInfo = &url.URL{
+				Scheme: "http",
+				Host:   "",
+			}
+		}
+		server = Server{
+			Credential: types.Credential{
+				AccessKey:    defaultAccessKey,
+				AccessSecret: defaultAccessSecret,
+			},
+			Url:     defaultServerUrl,
+			urlInfo: urlInfo,
+		}
+	} else if availableServer, ok := <-self.GetAvailableServers(); ok {
 		server = availableServer
 	} else {
 		server = self.servers[0]
