@@ -11,8 +11,14 @@ const (
 	ForbiddenCode = "FORBIDDEN"
 	// RateLimitCode
 	RateLimitCode = "TOO_MANY_REQUEST"
+	// ChallengeCode is returned when a registry response looks like a browser
+	// challenge, captcha, or similar automated-access block.
+	ChallengeCode = "CHALLENGE_REQUIRED"
 	// GeneralCode ...
 	GeneralCode = "UNKNOWN"
 )
 
-var NotFoundCodeErr = errors.New(NotFoundCode)
+var (
+	NotFoundCodeErr  = errors.New(NotFoundCode)
+	ChallengeCodeErr = errors.New(ChallengeCode)
+)

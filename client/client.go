@@ -161,7 +161,7 @@ func (c *client) Ping() error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.client.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -686,7 +686,56 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 		}
 		return nil, errors.New(fmt.Sprintf("http status code: %s, body: %s", code, string(body)))
 	}
+	if responseLooksLikeChallenge(resp) {
+		return nil, types.ChallengeCodeErr
+	}
 	return resp, nil
+}
+
+func responseLooksLikeChallenge(resp *http.Response) bool {
+	if resp == nil {
+		return false
+	}
+	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(contentType, "text/html") {
+		return true
+	}
+	hasCloudflareHeaders := resp.Header.Get("Cf-Ray") != "" ||
+		strings.Contains(strings.ToLower(resp.Header.Get("Server")), "cloudflare") ||
+		strings.Contains(strings.ToLower(resp.Header.Get("Report-To")), "cloudflare") ||
+		strings.Contains(strings.ToLower(resp.Header.Get("Nel")), "cloudflare")
+	if hasCloudflareHeaders {
+		return true
+	}
+	headerText := strings.ToLower(resp.Header.Get("Server") + " " +
+		resp.Header.Get("Via") + " " +
+		resp.Header.Get("CF-Ray") + " " +
+		resp.Header.Get("CF-Cache-Status") + " " +
+		resp.Header.Get("X-Cache") + " " +
+		resp.Header.Get("X-Cache-Status") + " " +
+		resp.Header.Get("X-Served-By") + " " +
+		resp.Header.Get("X-Frame-Options") + " " +
+		resp.Header.Get("Report-To") + " " +
+		resp.Header.Get("Nel") + " " +
+		resp.Header.Get("Set-Cookie"))
+	challengeMarkers := []string{
+		"captcha",
+		"challenge",
+		"cloudflare",
+		"cf_clearance",
+		"cf-chl",
+		"verify you are human",
+		"human verification",
+		"robot check",
+		"access denied",
+		"security check",
+	}
+	for _, marker := range challengeMarkers {
+		if strings.Contains(headerText, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // parse the next page link from the link header
