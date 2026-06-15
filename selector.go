@@ -70,8 +70,9 @@ func GetAvailableServersChan(servers []Server, clientFilters []func(client2 clie
 	checkTime := time.Now()
 	var wg sync.WaitGroup
 
+	wg.Add(len(servers))
+
 	for _, server := range servers {
-		wg.Add(1)
 		go func(tmpServer Server) {
 			defer wg.Done()
 			if globalChallengeCache.blocked(tmpServer.urlInfo.Host) {
