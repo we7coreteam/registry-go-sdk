@@ -663,10 +663,13 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 	} else {
 		slog.Debug("registry request info", "request_url", req.URL.String(), "method", req.Method, "request_headers", req.Header, "err", err.Error())
 	}
-
 	if err != nil {
 		return nil, err
 	}
+	if resp == nil {
+		return resp, nil
+	}
+
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
 		body, err := io.ReadAll(resp.Body)
@@ -687,55 +690,51 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 		return nil, errors.New(fmt.Sprintf("http status code: %s, body: %s", code, string(body)))
 	}
 	if responseLooksLikeChallenge(resp) {
+		resp.Body.Close()
 		return nil, types.ChallengeCodeErr
 	}
 	return resp, nil
 }
 
 func responseLooksLikeChallenge(resp *http.Response) bool {
-	if resp == nil {
+	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
 		return false
 	}
+
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.Contains(contentType, "text/html") {
 		return true
 	}
-	hasCloudflareHeaders := resp.Header.Get("Cf-Ray") != "" ||
-		strings.Contains(strings.ToLower(resp.Header.Get("Server")), "cloudflare") ||
-		strings.Contains(strings.ToLower(resp.Header.Get("Report-To")), "cloudflare") ||
-		strings.Contains(strings.ToLower(resp.Header.Get("Nel")), "cloudflare")
-	if hasCloudflareHeaders {
-		return true
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return false
 	}
-	headerText := strings.ToLower(resp.Header.Get("Server") + " " +
-		resp.Header.Get("Via") + " " +
-		resp.Header.Get("CF-Ray") + " " +
-		resp.Header.Get("CF-Cache-Status") + " " +
-		resp.Header.Get("X-Cache") + " " +
-		resp.Header.Get("X-Cache-Status") + " " +
-		resp.Header.Get("X-Served-By") + " " +
-		resp.Header.Get("X-Frame-Options") + " " +
-		resp.Header.Get("Report-To") + " " +
-		resp.Header.Get("Nel") + " " +
-		resp.Header.Get("Set-Cookie"))
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+
+	bodyText := strings.ToLower(string(body))
 	challengeMarkers := []string{
-		"captcha",
-		"challenge",
-		"cloudflare",
-		"cf_clearance",
-		"cf-chl",
+		"cf-chl-",
+		"cf-turnstile",
+		"challenge-platform",
 		"verify you are human",
 		"human verification",
 		"robot check",
-		"access denied",
-		"security check",
 	}
 	for _, marker := range challengeMarkers {
-		if strings.Contains(headerText, marker) {
+		if strings.Contains(bodyText, marker) {
 			return true
 		}
 	}
-	return false
+	if strings.Contains(bodyText, "captcha") {
+		return true
+	}
+
+	hasCloudflareHeaders := resp.Header.Get("Cf-Ray") != "" ||
+		strings.Contains(strings.ToLower(resp.Header.Get("Server")), "cloudflare")
+	return hasCloudflareHeaders &&
+		(strings.Contains(bodyText, "error code: 1020") ||
+			strings.Contains(bodyText, "attention required!"))
 }
 
 // parse the next page link from the link header
