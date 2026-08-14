@@ -698,7 +698,7 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 
 func responseLooksLikeChallenge(resp *http.Response) bool {
 	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
-		return false
+		return true
 	}
 
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
@@ -725,9 +725,6 @@ func responseLooksLikeChallenge(resp *http.Response) bool {
 		if strings.Contains(bodyText, marker) {
 			return true
 		}
-	}
-	if strings.Contains(bodyText, "captcha") {
-		return true
 	}
 
 	hasCloudflareHeaders := resp.Header.Get("Cf-Ray") != "" ||
