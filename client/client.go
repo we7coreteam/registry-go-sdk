@@ -273,7 +273,7 @@ func (c *client) ManifestExist(repository, reference string) (bool, *distributio
 	}
 	resp, err := c.do(req)
 	if err != nil {
-		if errors.As(err, &types.NotFoundCodeErr) {
+		if errors.Is(err, types.NotFoundCodeErr) {
 			return false, nil, nil
 		}
 		return false, nil, err
@@ -363,7 +363,7 @@ func (c *client) BlobExist(repository, digest string) (bool, error) {
 	}
 	resp, err := c.do(req)
 	if err != nil {
-		if errors.As(err, &types.NotFoundCodeErr) {
+		if errors.Is(err, types.NotFoundCodeErr) {
 			return false, nil
 		}
 		return false, err
@@ -687,7 +687,15 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 		case http.StatusTooManyRequests:
 			code = types.RateLimitCode
 		}
-		return nil, errors.New(fmt.Sprintf("http status code: %s, body: %s", code, string(body)))
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf(
+				"http status code: %s, body: %s: %w",
+				code,
+				string(body),
+				types.NotFoundCodeErr,
+			)
+		}
+		return nil, fmt.Errorf("http status code: %s, body: %s", code, string(body))
 	}
 	if responseLooksLikeChallenge(resp) {
 		resp.Body.Close()
