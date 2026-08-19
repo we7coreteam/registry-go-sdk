@@ -13,6 +13,7 @@ import (
 
 var DefaultServersCheckTimeout = 1500 * time.Millisecond
 var DefaultChallengeCacheTTL = time.Hour
+var DefaultChallengeFallbackDelay = 3 * time.Second
 
 var globalChallengeCache = &challengeCache{
 	entries: map[string]time.Time{},
@@ -68,6 +69,11 @@ func GetAvailableServersChan(servers []Server, clientFilters []func(client2 clie
 
 	filterNum := len(clientFilters)
 	checkTime := time.Now()
+	type checkResult struct {
+		server    Server
+		challenge bool
+	}
+	checkResults := make(chan checkResult, len(servers))
 	var wg sync.WaitGroup
 
 	wg.Add(len(servers))
@@ -76,7 +82,7 @@ func GetAvailableServersChan(servers []Server, clientFilters []func(client2 clie
 		go func(tmpServer Server) {
 			defer wg.Done()
 			if globalChallengeCache.blocked(tmpServer.urlInfo.Host) {
-				resultsCh <- tmpServer
+				checkResults <- checkResult{server: tmpServer, challenge: true}
 				slog.Info("registry selector use challenge cached server", "server", tmpServer)
 				return
 			}
@@ -98,10 +104,10 @@ func GetAvailableServersChan(servers []Server, clientFilters []func(client2 clie
 
 			latency := time.Since(start)
 			if err == nil && successFilterNum == filterNum {
-				resultsCh <- tmpServer
+				checkResults <- checkResult{server: tmpServer}
 			} else if errors.Is(err, types.ChallengeCodeErr) {
 				globalChallengeCache.block(tmpServer.urlInfo.Host, DefaultChallengeCacheTTL)
-				resultsCh <- tmpServer
+				checkResults <- checkResult{server: tmpServer, challenge: true}
 			}
 
 			slog.Info("registry selector check", "server", tmpServer, "checkTime", checkTime, "latency", latency, "filterNum", filterNum, "successFilterNum", successFilterNum, "err", err)
@@ -110,6 +116,52 @@ func GetAvailableServersChan(servers []Server, clientFilters []func(client2 clie
 
 	go func() {
 		wg.Wait()
+		close(checkResults)
+	}()
+
+	go func() {
+		fallbackTimer := time.NewTimer(DefaultChallengeFallbackDelay)
+		timerC := fallbackTimer.C
+		defer fallbackTimer.Stop()
+
+		var pendingChallenges []Server
+		challengeReleased := false
+		releaseChallenges := func() {
+			if challengeReleased {
+				return
+			}
+			challengeReleased = true
+			for _, server := range pendingChallenges {
+				resultsCh <- server
+			}
+			pendingChallenges = nil
+		}
+
+		for checkResults != nil {
+			select {
+			case result, ok := <-checkResults:
+				if !ok {
+					checkResults = nil
+					continue
+				}
+				if result.challenge {
+					if challengeReleased {
+						resultsCh <- result.server
+					} else {
+						pendingChallenges = append(pendingChallenges, result.server)
+					}
+					continue
+				}
+				resultsCh <- result.server
+			case <-timerC:
+				releaseChallenges()
+				// A timer channel fires once. Remove it from select after the
+				// fallback is released so the dispatcher can finish cleanly.
+				timerC = nil
+			}
+		}
+
+		releaseChallenges()
 		close(resultsCh)
 	}()
 
